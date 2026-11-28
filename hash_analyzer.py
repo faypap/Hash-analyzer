@@ -6,10 +6,11 @@ License: MIT
 
 import argparse
 import os
+import re
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Tuple
+from typing import Dict, List, Pattern, Tuple
 
 
 class Confidence(Enum):
@@ -43,6 +44,37 @@ class HashEngine:
         ("{SHA}", "LDAP SHA", "SHA-1 (Base64)"),
         ("pbkdf2_sha256$", "Django PBKDF2-SHA256", "Django default framework hash"),
     ]
+
+    # Full-structure patterns, keyed by algorithm name. A string that has the
+    # right prefix but fails its pattern is reported with MEDIUM confidence
+    # (likely truncated, corrupted or hand-edited).
+    _B64 = "[./0-9A-Za-z]"          # crypt(3) base64 alphabet
+    _STD64 = "[A-Za-z0-9+/]"        # standard base64 alphabet
+    FORMAT_PATTERNS: Dict[str, Pattern[str]] = {
+        "Argon2id": re.compile(
+            rf"^\$argon2id\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\${_STD64}+\${_STD64}+$"
+        ),
+        "Argon2i": re.compile(
+            rf"^\$argon2i\$(?:v=\d+\$)?m=\d+,t=\d+,p=\d+\${_STD64}+\${_STD64}+$"
+        ),
+        "bcrypt": re.compile(rf"^\$2[aby]\$\d{{2}}\${_B64}{{53}}$"),
+        "SHA-512 Crypt": re.compile(rf"^\$6\$(?:rounds=\d+\$)?[^$]{{0,16}}\${_B64}{{86}}$"),
+        "SHA-256 Crypt": re.compile(rf"^\$5\$(?:rounds=\d+\$)?[^$]{{0,16}}\${_B64}{{43}}$"),
+        "MD5 Crypt": re.compile(rf"^\$1\$[^$]{{0,8}}\${_B64}{{22}}$"),
+        "Apache MD5": re.compile(rf"^\$apr1\$[^$]{{0,8}}\${_B64}{{22}}$"),
+        "yescrypt": re.compile(rf"^\$y\${_B64}+\${_B64}*\${_B64}{{43}}$"),
+        "phpass": re.compile(rf"^\$P\${_B64}{{31}}$"),
+        # 20-byte SHA-1 digest plus at least one byte of salt
+        "LDAP SSHA": re.compile(
+            rf"^\{{SSHA\}}(?:{_STD64}{{4}}){{7,}}(?:{_STD64}{{2}}==|{_STD64}{{3}}=)?$"
+        ),
+        # exactly 20 bytes -> 28 base64 characters
+        "LDAP SHA": re.compile(rf"^\{{SHA\}}{_STD64}{{27}}=$"),
+        # 32-byte digest -> 44 base64 characters
+        "Django PBKDF2-SHA256": re.compile(
+            rf"^pbkdf2_sha256\$\d+\$[A-Za-z0-9]+\${_STD64}{{43}}=$"
+        ),
+    }
 
     # Hex length rules mapped to potential candidates (Ordered by popularity)
     HEX_LENGTH_MAP = {
@@ -86,7 +118,10 @@ class HashEngine:
     @classmethod
     def _check_prefixes(cls, target: str) -> List[HashSignature]:
         for prefix, name, info in cls.PREFIX_MAP:
-            if target.startswith(prefix):
+            if not target.startswith(prefix):
+                continue
+            pattern = cls.FORMAT_PATTERNS.get(name)
+            if pattern is None or pattern.match(target):
                 return [
                     HashSignature(
                         algorithm=name,
@@ -94,6 +129,16 @@ class HashEngine:
                         details=f"Matched explicit prefix '{prefix}' ({info})",
                     )
                 ]
+            return [
+                HashSignature(
+                    algorithm=name,
+                    confidence=Confidence.MEDIUM,
+                    details=(
+                        f"Prefix '{prefix}' matches, but the rest of the string "
+                        "does not have the expected structure (truncated or malformed?)"
+                    ),
+                )
+            ]
         return []
 
     @classmethod
@@ -109,10 +154,16 @@ class HashEngine:
                     )
                 ]
 
-        # NetNTLMv2 challenge response check
-        if "::" in target and target.count(":") >= 4:
-            parts = target.split(":")
-            if len(parts) >= 6 and len(parts[4]) == 32:
+        # NetNTLMv2: user::domain:server_challenge:NTProofStr:blob
+        parts = target.split(":")
+        if len(parts) == 6 and parts[0] and parts[1] == "":
+            challenge, proof, blob = parts[3], parts[4], parts[5]
+            if (
+                len(challenge) == 16
+                and len(proof) == 32
+                and blob
+                and all(c in cls.HEX_CHARS for c in challenge + proof + blob)
+            ):
                 return [
                     HashSignature(
                         algorithm="NetNTLMv2",

@@ -28,7 +28,10 @@ def test_argon2id_prefix_recognition():
 
 def test_linux_shadow_sha512_prefix():
     """Verify Linux shadow file SHA-512 ($6$) format is recognized."""
-    sample = "$6$rounds=10000$salt$hashedpasswordhere"
+    sample = (
+        "$6$rounds=10000$saltsalt$ZqOTO2O04D/DgwZlm.rZTgWxvBaIf4LQsZKtXFEu9UHJ4Cvgm"
+        "dLAGxKUzJ0mPO98OevETdY6oK/Oac6j2Axxq/"
+    )
     results = HashEngine.analyze(sample)
 
     assert results[0].algorithm == "SHA-512 Crypt"
@@ -157,6 +160,70 @@ def test_process_file_empty_file(tmp_path, capsys):
     assert "Warning: File" in captured
     assert "is empty" in captured
 
+# Full-structure validation
+# Real hashes of the password "password", generated with libxcrypt, bcrypt,
+# argon2-cffi and passlib.
+
+VALID_HASHES = [
+    ("$argon2id$v=19$m=65536,t=3,p=4$28ERORhFx2F5gqu8YocdKg$"
+     "DMI4zHPE7PEZJ0vqzw3KJMSRpqDzpEwQHmL72sL3epY", "Argon2id"),
+    ("$argon2i$v=19$m=65536,t=3,p=4$796TJTj4Pl8/zUnMuQ13yw$"
+     "9HzSuhdUh9/2IZkggeQW5+d23K+vgLBEiRBrgDnDDaE", "Argon2i"),
+    ("$2b$12$fuvnoZMvFNoezST.kYSloO4YkKnpwTxbA5Dzbqg2IZRgNdpWpZUQS", "bcrypt"),
+    ("$6$saltsalt$qFmFH.bQmmtXzyBY0s9v7Oicd2z4XSIecDzlB5KiA2/jctKu9YterLp8wwnSq"
+     ".qc.eoxqOmSuNp2xS0ktL3nh/", "SHA-512 Crypt"),
+    ("$5$saltsalt$gOjOtoMpVhru2uyjeJSEc/JaLQWOXMNmlOnj6T4AtC.", "SHA-256 Crypt"),
+    ("$1$saltsalt$qjXMvbEw8oaL.CzflDtaK/", "MD5 Crypt"),
+    ("$apr1$saltsalt$yAAkm4libquA.ZWLHbSBq/", "Apache MD5"),
+    ("$y$j9T$7mxL1F6mnLVxeFoY7wV1y1$xlGxciEw/4gB36TjgZLW2znuulyvzNSGvNrLoxnXGDD",
+     "yescrypt"),
+    ("$P$HsaltsaltVJYP9l4s3L2UKK2bKtvP//", "phpass"),
+    ("{SSHA}qyBGUuz7RsN1arfUbIx8IXfKDPgYY8y5", "LDAP SSHA"),
+    ("{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=", "LDAP SHA"),
+    ("pbkdf2_sha256$260000$saltsaltsalt$u0WLT5XkhLOdssE9r86clv8r4mA7R/VsihHY3aHHZl0=",
+     "Django PBKDF2-SHA256"),
+]
+
+
+@pytest.mark.parametrize("sample,algorithm", VALID_HASHES)
+def test_valid_hash_is_high_confidence(sample, algorithm):
+    results = HashEngine.analyze(sample)
+    assert results[0].algorithm == algorithm
+    assert results[0].confidence == Confidence.HIGH
+
+
+# Argon2's output length is configurable, so a truncated Argon2 hash is
+# indistinguishable from one with a shorter tag; it is tested separately below.
+FIXED_LENGTH_HASHES = [h for h in VALID_HASHES if not h[1].startswith("Argon2")]
+
+
+@pytest.mark.parametrize("sample,algorithm", FIXED_LENGTH_HASHES)
+def test_truncated_hash_is_medium_confidence(sample, algorithm):
+    """Dropping the last character must break the structure check."""
+    results = HashEngine.analyze(sample[:-1])
+    assert results[0].algorithm == algorithm
+    assert results[0].confidence == Confidence.MEDIUM
+    assert "expected structure" in results[0].details
+
+
+def test_argon2_missing_parameters_is_medium():
+    sample = "$argon2id$v=19$28ERORhFx2F5gqu8YocdKg$DMI4zHPE7PEZJ0vqzw3KJMSRpqDzpEwQHmL72sL3epY"
+    results = HashEngine.analyze(sample)
+    assert results[0].algorithm == "Argon2id"
+    assert results[0].confidence == Confidence.MEDIUM
+
+
+def test_bcrypt_with_invalid_character_is_medium():
+    sample = "$2b$12$fuvnoZMvFNoezST.kYSloO4YkKnpwTxbA5Dzbqg2IZRgNdpWpZU!S"
+    assert HashEngine.analyze(sample)[0].confidence == Confidence.MEDIUM
+
+
+def test_netntlmv2_rejects_non_hex_fields():
+    sample = "alice::CORP:1122334455667788:" + "z" * 32 + ":" + "b" * 64
+    results = HashEngine.analyze(sample)
+    assert not results or results[0].algorithm != "NetNTLMv2"
+
+
 # Parametrized Prefix Registration Check
 
 @pytest.mark.parametrize("prefix,algorithm,info", HashEngine.PREFIX_MAP)
@@ -167,7 +234,8 @@ def test_all_registered_prefixes(prefix: str, algorithm: str, info: str):
 
     assert len(results) > 0, f"Failed to match registered prefix: {prefix}"
     assert results[0].algorithm == algorithm
-    assert results[0].confidence == Confidence.HIGH
+    # A bare prefix with junk after it is not a well-formed hash.
+    assert results[0].confidence == Confidence.MEDIUM
 
 # Command-line interface (main)
 

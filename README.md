@@ -39,7 +39,8 @@ MD4                    | LOW        | 32 hex characters — Possible candidate b
 
 ## Features
 
-- Recognises 12 password-hash formats by their prefix (14 prefixes in total) (bcrypt, Argon2, SHA-crypt, yescrypt, phpass, LDAP, Django and more) with high confidence
+- Recognises 12 password-hash formats by their prefix (bcrypt, Argon2, SHA-crypt, yescrypt, phpass, LDAP, Django and more; 14 prefixes in total)
+- Checks the full structure of each prefixed hash, so a truncated or malformed string is flagged instead of trusted
 - Recognises MySQL5 and NetNTLMv2 by their structure
 - Ranks the candidates for raw hex digests of 8 common lengths, from MySQL323 to SHA-512
 - Flags JWTs, which are often mistaken for hashes
@@ -114,7 +115,7 @@ This shows only the top candidate (`MD5`).
                          │
                          ▼
    ┌───────────────────────────────────────────┐
-   │ 1. Known prefix          $2b$, $argon2id$ │──► HIGH
+   │ 1. Known prefix          $2b$, $argon2id$ │──► HIGH (MEDIUM if malformed)
    └───────────────────────────────────────────┘
                          │ no match
                          ▼
@@ -133,7 +134,7 @@ This shows only the top candidate (`MD5`).
    └───────────────────────────────────────────┘
 ```
 
-1. **Prefix.** Modern password hashes describe themselves. A string starting with `$2b$` is bcrypt, so a prefix match is reported with high confidence.
+1. **Prefix and structure.** Modern password hashes describe themselves. A string starting with `$2b$` is bcrypt. The rest of the string is then checked against the format's full layout (for bcrypt: a two-digit cost and exactly 53 characters from the crypt alphabet). A full match is reported with high confidence; a matching prefix with a broken body is reported with medium confidence, since it is probably truncated or corrupted.
 2. **Structure.** Some formats have no prefix but a recognisable layout, such as `*` followed by 40 uppercase hex characters for MySQL5.
 3. **Hex length.** A raw digest reveals only its length, and several algorithms share each length. The most common one is ranked first with medium confidence and the others follow with low confidence.
 4. **Fallbacks.** Unlisted `$id$...` strings are reported as a generic PHC format, and strings starting with `eyJ` are reported as JWTs.
@@ -142,8 +143,8 @@ What the confidence levels mean:
 
 | Level | Meaning |
 |-------|---------|
-| `HIGH` | The format identifies itself through a prefix or a distinctive structure |
-| `MEDIUM` | The most common algorithm for this digest length |
+| `HIGH` | The format identifies itself through a prefix or a distinctive structure, and the whole string is well formed |
+| `MEDIUM` | The most common algorithm for this digest length, or a known prefix whose body is malformed |
 | `LOW` | A possible algorithm for this length, or a generic hint |
 
 ## Supported formats
@@ -170,7 +171,7 @@ What the confidence levels mean:
 | Format | Rule |
 |--------|------|
 | MySQL5 | `*` followed by 40 uppercase hex characters |
-| NetNTLMv2 | `user::domain:challenge:hmac:blob`, with a 32-character HMAC field |
+| NetNTLMv2 | `user::domain:challenge:hmac:blob`, with a 16-hex challenge, a 32-hex HMAC and a hex blob |
 
 ### By hex length
 
@@ -214,7 +215,7 @@ pip install pytest
 pytest
 ```
 
-The suite has 37 tests covering prefix detection, the structural formats, hex length ranking, edge cases such as empty input, file mode and the command-line exit codes.
+The suite has 62 tests covering prefix detection, full-structure validation against real hashes of every prefixed format, the structural formats, hex length ranking, edge cases such as empty input, file mode and the command-line exit codes.
 
 ## Project structure
 
@@ -237,6 +238,7 @@ Hash-analyzer/
 - The tool identifies hashes. It does not crack them or recover passwords.
 - Raw hex digests are ambiguous by nature: MD5, NTLM and MD4 all produce 32 hex characters, and nothing in the string tells them apart. The ranking reflects how common each algorithm is, so treat it as a starting point.
 - Only the formats listed above are recognised.
+- Argon2's output length is configurable, so a truncated Argon2 hash cannot be told apart from one with a shorter tag. Only its layout is checked.
 
 ## Acknowledgements
 
