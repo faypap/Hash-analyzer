@@ -1,7 +1,7 @@
 # Hash Analyzer
 
 [![Tests](https://github.com/faypap/Hash-analyzer/actions/workflows/tests.yml/badge.svg)](https://github.com/faypap/Hash-analyzer/actions/workflows/tests.yml)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
 
 A small command-line tool that looks at an unknown hash string and tells you which algorithm most likely produced it.
@@ -50,7 +50,7 @@ MD4                    | LOW        | 32 hex characters — Possible candidate b
 
 ## Installation
 
-You need Python 3.9 or newer.
+You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/faypap/Hash-analyzer.git
