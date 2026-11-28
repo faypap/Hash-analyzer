@@ -9,7 +9,7 @@ from hash_analyzer import Confidence, HashEngine, process_file, display_results
 # Core Engine Tests: Prefixes & Hashes
 def test_bcrypt_prefix_recognition():
     """Verify standard bcrypt ($2b$) is matched with HIGH confidence."""
-    sample = "$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQNQy.uK4Of2T7G"
+    sample = "$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW"
     results = HashEngine.analyze(sample)
 
     assert len(results) > 0
@@ -125,7 +125,7 @@ def test_process_file_valid_hashes(tmp_path, capsys):
     test_file = tmp_path / "sample_hashes.txt"
     test_file.write_text(
         "5f4dcc3b5aa765d61d8327deb882cf99\n"
-        "$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQNQy.uK4Of2T7G\n"
+        "$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW\n"
         "*23AE809DDACAF96AF0FD78ED04B6A265E05AA257\n"
     )
 
@@ -168,3 +168,51 @@ def test_all_registered_prefixes(prefix: str, algorithm: str, info: str):
     assert len(results) > 0, f"Failed to match registered prefix: {prefix}"
     assert results[0].algorithm == algorithm
     assert results[0].confidence == Confidence.HIGH
+
+# Command-line interface (main)
+
+def run_cli(monkeypatch, *argv):
+    """Run main() with the given arguments and return its exit code."""
+    from hash_analyzer import main
+
+    monkeypatch.setattr("sys.argv", ["hash_analyzer.py", *argv])
+    try:
+        main()
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+def test_cli_known_hash_exits_zero(monkeypatch, capsys):
+    assert run_cli(monkeypatch, "5f4dcc3b5aa765d61d8327deb882cf99") == 0
+    assert "MD5" in capsys.readouterr().out
+
+
+def test_cli_unknown_hash_exits_one(monkeypatch, capsys):
+    assert run_cli(monkeypatch, "not-a-hash") == 1
+    assert "Unknown Hash" in capsys.readouterr().err
+
+
+def test_cli_empty_hash_exits_one(monkeypatch):
+    assert run_cli(monkeypatch, "") == 1
+
+
+def test_cli_top_limits_output(monkeypatch, capsys):
+    run_cli(monkeypatch, "-n", "1", "5f4dcc3b5aa765d61d8327deb882cf99")
+    out = capsys.readouterr().out
+    assert "MD5" in out
+    assert "NTLM" not in out
+
+
+@pytest.mark.parametrize("bad_value", ["0", "-1", "abc"])
+def test_cli_rejects_invalid_top(monkeypatch, bad_value):
+    assert run_cli(monkeypatch, "-n", bad_value, "5f4dcc3b5aa765d61d8327deb882cf99") == 2
+
+
+def test_file_mode_output_is_ascii_safe(tmp_path, capsys):
+    """File-mode banner must not need UTF-8 (e.g. a cp1252 Windows pipe)."""
+    test_file = tmp_path / "h.txt"
+    test_file.write_text("5f4dcc3b5aa765d61d8327deb882cf99\n")
+    process_file(str(test_file), max_display=5)
+    banner = capsys.readouterr().out.splitlines()[1]
+    banner.encode("cp1252")

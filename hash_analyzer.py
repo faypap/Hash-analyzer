@@ -131,7 +131,7 @@ class HashEngine:
         for idx, algo in enumerate(matches):
             conf = Confidence.MEDIUM if idx == 0 else Confidence.LOW
             note = (
-                "Primary candidate for this byte-length"
+                "Primary candidate for this digest length"
                 if idx == 0
                 else "Possible candidate based on output size"
             )
@@ -192,26 +192,37 @@ def display_results(hash_str: str, results: List[HashSignature], max_display: in
 def process_file(file_path: str, max_display: int):
     """Reads hashes line by line from a text file and runs analysis."""
     if not os.path.exists(file_path):
-        print(f"\n[-] Error: File not found at '{file_path}'\n")
+        print(f"\n[-] Error: File not found at '{file_path}'\n", file=sys.stderr)
         sys.exit(1)
 
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             lines = [line.strip() for line in f if line.strip()]
     except Exception as e:
-        print(f"\n[-] Error reading file: {e}\n")
+        print(f"\n[-] Error reading file: {e}\n", file=sys.stderr)
         sys.exit(1)
 
     if not lines:
         print(f"\n[-] Warning: File '{file_path}' is empty or contains only blank lines.\n")
         return
 
-    print(f"\n[🚀] Processing {len(lines)} hash(es) from file: {file_path}")
+    print(f"\n[*] Processing {len(lines)} hash(es) from file: {file_path}")
     for idx, line in enumerate(lines, 1):
         print(f"\n--- [Entry {idx}/{len(lines)}] ---")
         matches = HashEngine.analyze(line)
         display_results(line, matches, max_display)
     print()
+
+
+def positive_int(value: str) -> int:
+    """argparse type: accept only integers >= 1."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{value}' is not an integer")
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or greater")
+    return number
 
 
 def main():
@@ -232,7 +243,7 @@ def main():
     parser.add_argument(
         "-n",
         "--top",
-        type=int,
+        type=positive_int,
         default=5,
         help="Limit number of candidates printed per hash (default: 5)",
     )
@@ -244,10 +255,13 @@ def main():
         process_file(args.file, args.top)
     
     # Mode 2:Single Hash Processing
-    elif args.hash:
+    else:
         matches = HashEngine.analyze(args.hash)
         if not matches:
-            print("\n[-] Unknown Hash: No signatures matched the provided string.\n")
+            print(
+                "\n[-] Unknown Hash: No signatures matched the provided string.\n",
+                file=sys.stderr,
+            )
             sys.exit(1)
         display_results(args.hash, matches, args.top)
         print()

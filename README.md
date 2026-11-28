@@ -17,7 +17,7 @@ $ python hash_analyzer.py 5f4dcc3b5aa765d61d8327deb882cf99
 ===========================================================================
 ALGORITHM              | CONFIDENCE | REASON / DETAILS
 ---------------------------------------------------------------------------
-MD5                    | MEDIUM     | 32 hex characters — Primary candidate for this byte-length
+MD5                    | MEDIUM     | 32 hex characters — Primary candidate for this digest length
 NTLM                   | LOW        | 32 hex characters — Possible candidate based on output size
 MD4                    | LOW        | 32 hex characters — Possible candidate based on output size
 ===========================================================================
@@ -39,7 +39,7 @@ MD4                    | LOW        | 32 hex characters — Possible candidate b
 
 ## Features
 
-- Recognises 14 prefixed password-hash formats (bcrypt, Argon2, SHA-crypt, yescrypt, phpass, LDAP, Django and more) with high confidence
+- Recognises 12 password-hash formats by their prefix (14 prefixes in total) (bcrypt, Argon2, SHA-crypt, yescrypt, phpass, LDAP, Django and more) with high confidence
 - Recognises MySQL5 and NetNTLMv2 by their structure
 - Ranks the candidates for raw hex digests of 8 common lengths, from MySQL323 to SHA-512
 - Flags JWTs, which are often mistaken for hashes
@@ -75,11 +75,11 @@ Give either a hash or a file, not both.
 ### Single hash
 
 ```bash
-python hash_analyzer.py '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQNQy.uK4Of2T7G'
+python hash_analyzer.py '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW'
 ```
 
 ```text
-[+] Analysis Results for: $2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQNQy.uK4Of2T7G
+[+] Analysis Results for: $2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW
 ===========================================================================
 ALGORITHM              | CONFIDENCE | REASON / DETAILS
 ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ pip install pytest
 pytest
 ```
 
-The suite has 29 tests covering prefix detection, the structural formats, hex length ranking, edge cases such as empty input, and file mode.
+The suite has 37 tests covering prefix detection, the structural formats, hex length ranking, edge cases such as empty input, file mode and the command-line exit codes.
 
 ## Project structure
 
